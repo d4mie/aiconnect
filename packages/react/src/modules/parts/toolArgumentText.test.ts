@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { argumentSummary, shownArgument } from './toolArgumentText.ts';
+import { argumentRetryKey, argumentSummary, shownArgument } from './toolArgumentText.ts';
 
 const HIDDEN = 'hidden';
 
@@ -33,4 +33,30 @@ test('missing, empty and blank arguments stay off the step line', () => {
   assert.equal(shownArgument('', HIDDEN), null);
   assert.equal(argumentSummary({}, HIDDEN), '');
   assert.equal(argumentSummary({ query: '', path: null, extra: undefined }, HIDDEN), '');
+});
+
+test('the retry key tells apart two calls whose lines read the same with a comma', () => {
+  const one = argumentRetryKey({ query: 'returns, path refunds' }, HIDDEN);
+  const two = argumentRetryKey({ query: 'returns', path: 'refunds' }, HIDDEN);
+  // Both calls read the same on the line, which is why the line cannot tell them apart.
+  assert.equal(
+    argumentSummary({ query: 'returns, path refunds' }, HIDDEN),
+    argumentSummary({ query: 'returns', path: 'refunds' }, HIDDEN),
+  );
+  assert.notEqual(one, two);
+});
+
+test('the retry key ignores the order of the keys, inside a value too', () => {
+  assert.equal(
+    argumentRetryKey({ a: '1', b: '2' }, HIDDEN),
+    argumentRetryKey({ b: '2', a: '1' }, HIDDEN),
+  );
+  assert.equal(
+    argumentRetryKey({ filter: { diet: 'vegan', kind: 'drink' } }, HIDDEN),
+    argumentRetryKey({ filter: { kind: 'drink', diet: 'vegan' } }, HIDDEN),
+  );
+  assert.equal(
+    argumentRetryKey({ path: '<value#87948cf1> /docs/quickstart/wordpress' }, HIDDEN),
+    argumentRetryKey({ path: '/docs/quickstart/wordpress' }, HIDDEN),
+  );
 });

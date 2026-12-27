@@ -1,6 +1,8 @@
 // The tool step lines of a turn: a `<value#…>` token stays off the line, a failed call tried again says Retrying
 // while the next try runs and leaves once that try succeeds, and a call that failed with no later try still says
-// Failed. Empty arguments leave the line with the tool's name alone.
+// Failed. Empty arguments leave the line with the tool's name alone. Two calls count as the same try only when their
+// cleaned arguments match as a whole, each name with its own value and whatever the order of the keys. A later call
+// that shows its approval card has not run, so it does not make an earlier failure say Retrying.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -183,4 +185,62 @@ test('an approved action that failed keeps its line when the same action is appr
   ], true);
   assert.ok(waiting.includes('data-status="failed"') && waiting.includes(toolFailed), waiting);
   assert.ok(!waiting.includes('data-status="retrying"') && !waiting.includes(toolRetrying), waiting);
+});
+
+test('a failed call keeps saying Failed while a later approval card for the same call waits or is declined', () => {
+  const args = { path: '/docs/quickstart/wordpress' };
+  const { toolFailed, toolRetrying } = builtInModuleMessages.en;
+  const failed: ToolActivity = {
+    call: { id: 'r1', name: 'read_doc', arguments: args }, result: 'Tool error: No docs page',
+  };
+  for (const status of ['pending', 'declined', 'expired', 'blocked'] as const) {
+    const html = draw([
+      failed,
+      { call: { id: 'r2', name: 'read_doc', arguments: args }, result: null, approval: { status } },
+    ], true);
+    assert.ok(html.includes('data-status="failed"') && html.includes(toolFailed), `${status}: ${html}`);
+    assert.ok(!html.includes('data-status="retrying"') && !html.includes(toolRetrying), `${status}: ${html}`);
+  }
+});
+
+test('two different calls whose lines read the same with a comma keep the failed one', () => {
+  const { toolFailed, toolRetrying } = builtInModuleMessages.en;
+  const failed: ToolActivity = {
+    call: { id: 'c1', name: 'search_docs', arguments: { query: 'returns, path refunds' } },
+    result: 'Tool error: Search failed',
+  };
+  const done = draw([
+    failed,
+    { call: { id: 'c2', name: 'search_docs', arguments: { query: 'returns', path: 'refunds' } }, result: 'Refunds' },
+  ], false);
+  assert.equal([...done.matchAll(/data-status="failed"/g)].length, 1, done);
+  assert.ok(done.includes(toolFailed), done);
+  assert.equal([...done.matchAll(/class="aic-tool"/g)].length, 2, done);
+
+  const running = draw([
+    failed,
+    { call: { id: 'c3', name: 'search_docs', arguments: { query: 'returns', path: 'refunds' } }, result: null },
+  ], true);
+  assert.ok(running.includes('data-status="failed"') && running.includes(toolFailed), running);
+  assert.ok(!running.includes('data-status="retrying"') && !running.includes(toolRetrying), running);
+});
+
+test('the same arguments in another key order still count as the same retry', () => {
+  const { toolFailed, toolRetrying } = builtInModuleMessages.en;
+  const failed: ToolActivity = {
+    call: { id: 'k1', name: 'search_docs', arguments: { query: 'returns', path: 'refunds' } },
+    result: 'Tool error: Search failed',
+  };
+  const running = draw([
+    failed,
+    { call: { id: 'k2', name: 'search_docs', arguments: { path: 'refunds', query: 'returns' } }, result: null },
+  ], true);
+  assert.ok(running.includes('data-status="retrying"') && running.includes(toolRetrying), running);
+  assert.ok(!running.includes(toolFailed), running);
+
+  const done = draw([
+    failed,
+    { call: { id: 'k3', name: 'search_docs', arguments: { path: 'refunds', query: 'returns' } }, result: 'Refunds' },
+  ], false);
+  assert.ok(!done.includes(toolFailed) && !done.includes('data-status="failed"'), done);
 });

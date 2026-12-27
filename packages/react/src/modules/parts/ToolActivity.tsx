@@ -15,7 +15,9 @@
 // failed and is tried again with the same cleaned arguments says Retrying while the next try runs, and leaves once
 // that try succeeds, so a visitor does not read Failed twice before the page opens. A call that failed and was not
 // tried again still says Failed. Two calls count as the same try only when their whole cleaned arguments match, not
-// only the start the line shows. A call the visitor approved keeps its own line, even when the same action runs again.
+// only the start the line shows, and keep each argument name with its own value, so two different calls whose lines
+// read the same stay apart. A call the visitor approved keeps its own line, even when the same action runs again. A
+// later call that still shows its approval card has not run, so the earlier failure keeps saying Failed.
 
 import type { ReactNode } from 'react';
 import { isToolError } from '@tensorpass/aiconnect';
@@ -26,7 +28,7 @@ import type { ModuleMessages } from '../../moduleMessages.ts';
 import { ApprovalCard } from './ApprovalCard.tsx';
 import type { ApprovalDetails } from './ApprovalCard.tsx';
 import { CheckIcon, DownIcon } from './icons.tsx';
-import { argumentSummary, argumentText } from './toolArgumentText.ts';
+import { argumentRetryKey, argumentSummary } from './toolArgumentText.ts';
 
 type ToolStatus = 'running' | 'stopped' | 'done' | 'failed' | 'retrying';
 
@@ -41,7 +43,7 @@ function statusOf({ result }: Activity, live: boolean): Exclude<ToolStatus, 'ret
 }
 
 function retryKey(activity: Activity, hidden: string): string {
-  return `${activity.call.name}\0${argumentText(activity.call.arguments, hidden)}`;
+  return `${activity.call.name}\0${argumentRetryKey(activity.call.arguments, hidden)}`;
 }
 
 function laterMatches(activity: Activity, index: number, tools: Activity[], hidden: string): Activity[] {
@@ -58,11 +60,13 @@ function retriedOk(activity: Activity, index: number, tools: Activity[], hidden:
 }
 
 // A failed call whose next try with the same cleaned arguments is still running. A call the visitor approved keeps
-// saying Failed, even while the same action waits for the visitor again.
+// saying Failed, even while the same action waits for the visitor again. A later call that shows its approval card
+// has not run, so it is not a try in progress either.
 function retryingNow(activity: Activity, index: number, tools: Activity[], hidden: string): boolean {
   return !activity.approval
     && statusOf(activity, true) === 'failed'
-    && laterMatches(activity, index, tools, hidden).some((later) => later.result === null);
+    && laterMatches(activity, index, tools, hidden)
+      .some((later) => later.result === null && !showsCard(later));
 }
 
 const STATUS_WORD = {

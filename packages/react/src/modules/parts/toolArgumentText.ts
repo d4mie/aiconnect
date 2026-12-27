@@ -19,7 +19,7 @@ export function shownArgument(value: unknown, hidden: string): string | null {
   return VALUE_PLACEHOLDER_ONCE.test(raw) ? hidden : null;
 }
 
-// The arguments of a call as one line, whole: the text that tells two calls apart, however long it is.
+// The arguments of a call as one line, whole.
 export function argumentText(args: Record<string, unknown>, hidden: string): string {
   return Object.entries(args)
     .map(([name, value]) => {
@@ -28,6 +28,39 @@ export function argumentText(args: Record<string, unknown>, hidden: string): str
     })
     .filter((part) => part !== null)
     .join(', ');
+}
+
+// A plain object of arguments, as opposed to an array, null or a value that is not an object.
+function isArgumentObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// A value with the keys of every object inside it in one order, so the same arguments written in another key order
+// read the same.
+function orderedKeys(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(orderedKeys);
+  }
+  if (isArgumentObject(value)) {
+    return Object.fromEntries(Object.entries(value)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([name, nested]) => [name, orderedKeys(nested)]));
+  }
+  return value;
+}
+
+// The cleaned arguments of a call as a key that tells two calls apart, however long they are and whatever the order
+// of their keys. The line joins the arguments with commas, so two different calls can read the same there:
+// `{ query: 'returns, path refunds' }` and `{ query: 'returns', path: 'refunds' }`. The key keeps each name with its
+// own value, so those two calls get different keys.
+export function argumentRetryKey(args: Record<string, unknown>, hidden: string): string {
+  return JSON.stringify(Object.entries(args)
+    .map(([name, value]) => {
+      const shown = shownArgument(orderedKeys(value), hidden);
+      return shown === null ? null : [name, shown];
+    })
+    .filter((part) => part !== null)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 
 const SUMMARY_LENGTH = 60;
