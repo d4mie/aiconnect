@@ -19,17 +19,22 @@ export function shownArgument(value: unknown, hidden: string): string | null {
   return VALUE_PLACEHOLDER_ONCE.test(raw) ? hidden : null;
 }
 
-const SUMMARY_LENGTH = 60;
-
-// The arguments of a call as one line, cut by characters so an emoji at the cut stays whole.
-export function argumentSummary(args: Record<string, unknown>, hidden: string): string {
-  const summary = Object.entries(args)
+// The arguments of a call as one line, whole: the text that tells two calls apart, however long it is.
+export function argumentText(args: Record<string, unknown>, hidden: string): string {
+  return Object.entries(args)
     .map(([name, value]) => {
       const shown = shownArgument(value, hidden);
       return shown === null ? null : `${name} ${shown}`;
     })
     .filter((part) => part !== null)
     .join(', ');
+}
+
+const SUMMARY_LENGTH = 60;
+
+// The arguments of a call as the step line shows them, cut by characters so an emoji at the cut stays whole.
+export function argumentSummary(args: Record<string, unknown>, hidden: string): string {
+  const summary = argumentText(args, hidden);
   // Cut by characters, as the address labels of the answer are, so an emoji or a rare CJK character at the cut is
   // not split into half of a surrogate pair, which the row would draw as a replacement character. A character takes
   // one or two UTF-16 units, so this start of a long argument always holds enough of them to find the cut.

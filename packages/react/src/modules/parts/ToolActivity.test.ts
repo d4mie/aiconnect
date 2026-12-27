@@ -132,3 +132,55 @@ test('Retrying and the hidden value read in each built in language', () => {
     assert.ok(hidden.includes(toolHiddenValue) && !hidden.includes('<value#'), locale);
   }
 });
+
+
+test('two different long calls that share the start of their line keep the failed one', () => {
+  const spain = 'https://shop.example/help/returns-and-refunds/international-orders/spain';
+  const france = 'https://shop.example/help/returns-and-refunds/international-orders/france';
+  const { toolFailed, toolRetrying } = builtInModuleMessages.en;
+  const failed: ToolActivity = {
+    call: { id: 'd1', name: 'read_doc', arguments: { path: spain } }, result: 'Tool error: No docs page',
+  };
+  const done = draw([
+    failed,
+    { call: { id: 'd2', name: 'read_doc', arguments: { path: france } }, result: 'France' },
+  ], false);
+  assert.equal([...done.matchAll(/data-status="failed"/g)].length, 1, done);
+  // Both lines are cut before the country, so the status and the line count tell them apart.
+  assert.ok(done.includes(toolFailed), done);
+  assert.equal([...done.matchAll(/class="aic-tool"/g)].length, 2, done);
+  assert.equal([...done.matchAll(/data-status="done"/g)].length, 1, done);
+
+  const running = draw([
+    failed,
+    { call: { id: 'd3', name: 'read_doc', arguments: { path: france } }, result: null },
+  ], true);
+  assert.ok(running.includes('data-status="failed"') && running.includes(toolFailed), running);
+  assert.ok(!running.includes('data-status="retrying"') && !running.includes(toolRetrying), running);
+});
+
+test('an approved action that failed keeps its line when the same action is approved again', () => {
+  const order = { book: 'Piranesi' };
+  const approved = { status: 'approved' } as const;
+  const { toolFailed, toolRetrying, approvalApproved } = builtInModuleMessages.en;
+  const failed: ToolActivity = {
+    call: { id: 'o1', name: 'place_order', arguments: order },
+    result: 'Tool error: Payment declined',
+    approval: approved,
+  };
+  const again = draw([
+    failed,
+    { call: { id: 'o2', name: 'place_order', arguments: order }, result: 'Order 1042 placed', approval: approved },
+  ], false);
+  assert.equal([...again.matchAll(/data-status="failed"/g)].length, 1, again);
+  assert.ok(again.includes(toolFailed), again);
+  assert.equal([...again.matchAll(/aic-tool"/g)].length, 2, again);
+  assert.equal([...again.matchAll(new RegExp(approvalApproved, 'g'))].length, 2, again);
+
+  const waiting = draw([
+    failed,
+    { call: { id: 'o3', name: 'place_order', arguments: order }, result: null, approval: { status: 'pending' } },
+  ], true);
+  assert.ok(waiting.includes('data-status="failed"') && waiting.includes(toolFailed), waiting);
+  assert.ok(!waiting.includes('data-status="retrying"') && !waiting.includes(toolRetrying), waiting);
+});
