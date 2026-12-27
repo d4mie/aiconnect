@@ -37,6 +37,11 @@ export interface ModuleMessages extends LauncherMessages, ApprovalMessages {
   // built in ones, which fill this line.
   toolsDone?: string;
   toolFailed: string;
+  // A failed call whose next try with the same cleaned arguments is still running. Optional, so a site that words
+  // the modules itself keeps typechecking. The provider lays the site's words over the built in ones.
+  toolRetrying?: string;
+  // Shown in place of a value that is only a `<value#…>` token, so the visitor is not left with the raw token.
+  toolHiddenValue?: string;
   toolStopped: string;
   connect: string;
   pendingText: string;
@@ -107,6 +112,8 @@ const enModules: ModuleWords = {
   toolDone: 'done',
   toolsDone: '{count} steps done',
   toolFailed: 'Failed',
+  toolRetrying: 'Retrying…',
+  toolHiddenValue: 'hidden',
   toolStopped: 'Outcome unknown',
   connect: 'Connect your AI',
   pendingText: 'Your question is ready. Connect your AI to see the answer.',
@@ -164,6 +171,8 @@ const frModules: ModuleWords = {
   toolDone: 'terminé',
   toolsDone: '{count} étapes terminées',
   toolFailed: 'Échec',
+  toolRetrying: 'Nouvel essai…',
+  toolHiddenValue: 'masqué',
   toolStopped: 'Résultat inconnu',
   connect: 'Connecter votre IA',
   pendingText: 'Votre question est prête. Connectez votre IA pour voir la réponse.',
@@ -222,6 +231,8 @@ const heModules: ModuleWords = {
   toolDone: 'הסתיים',
   toolsDone: '{count} שלבים הושלמו',
   toolFailed: 'נכשל',
+  toolRetrying: 'מנסה שוב…',
+  toolHiddenValue: 'מוסתר',
   toolStopped: 'התוצאה לא ידועה',
   connect: 'חיבור הבינה המלאכותית',
   pendingText: 'השאלה שלכם מוכנה. חברו את הבינה המלאכותית שלכם כדי לראות את התשובה.',
@@ -279,6 +290,8 @@ const arModules: ModuleWords = {
   toolDone: 'تم',
   toolsDone: 'الخطوات المنجزة: {count}',
   toolFailed: 'فشل',
+  toolRetrying: 'جارٍ إعادة المحاولة…',
+  toolHiddenValue: 'مخفي',
   toolStopped: 'النتيجة غير معروفة',
   connect: 'اربط الذكاء الاصطناعي الخاص بك',
   pendingText: 'سؤالك جاهز. اربط الذكاء الاصطناعي الخاص بك لرؤية الإجابة.',
@@ -336,6 +349,8 @@ const zhModules: ModuleWords = {
   toolDone: '完成',
   toolsDone: '已完成 {count} 个步骤',
   toolFailed: '失败',
+  toolRetrying: '正在重试…',
+  toolHiddenValue: '已隐藏',
   toolStopped: '结果未知',
   connect: '连接你的 AI',
   pendingText: '你的问题已准备好。连接你的 AI 即可查看回答。',

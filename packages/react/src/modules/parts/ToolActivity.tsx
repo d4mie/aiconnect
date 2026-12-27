@@ -11,6 +11,10 @@
 // Once the answer ended, two calls or more that went through without an approval fold into one line that opens their
 // list, so the answer stands right under the question. A call that failed, that the visitor approved or whose outcome
 // is unknown keeps its own line.
+// A `<value#…>` token in an argument stays off the line, which shows the real query or path (#1723). A call that
+// failed and is tried again with the same cleaned arguments says Retrying while the next try runs, and leaves once
+// that try succeeds, so a visitor does not read Failed twice before the page opens. A call that failed and was not
+// tried again still says Failed.
 
 import type { ReactNode } from 'react';
 import { isToolError } from '@tensorpass/aiconnect';
@@ -21,12 +25,11 @@ import type { ModuleMessages } from '../../moduleMessages.ts';
 import { ApprovalCard } from './ApprovalCard.tsx';
 import type { ApprovalDetails } from './ApprovalCard.tsx';
 import { CheckIcon, DownIcon } from './icons.tsx';
+import { argumentSummary } from './toolArgumentText.ts';
 
-type ToolStatus = 'running' | 'stopped' | 'done' | 'failed';
+type ToolStatus = 'running' | 'stopped' | 'done' | 'failed' | 'retrying';
 
-const SUMMARY_LENGTH = 60;
-
-function statusOf({ result }: Activity, live: boolean): ToolStatus {
+function statusOf({ result }: Activity, live: boolean): Exclude<ToolStatus, 'retrying'> {
   if (result === null) {
     return live ? 'running' : 'stopped';
   }
@@ -36,24 +39,37 @@ function statusOf({ result }: Activity, live: boolean): ToolStatus {
   return isToolError(result) ? 'failed' : 'done';
 }
 
-function argumentSummary(args: Record<string, unknown>): string {
-  const summary = Object.entries(args)
-    .filter(([, value]) => value !== undefined && value !== null && value !== '')
-    .map(([name, value]) => `${name} ${typeof value === 'string' ? value : JSON.stringify(value)}`)
-    .join(', ');
-  // Cut by characters, as the address labels of the answer are, so an emoji or a rare CJK character at the cut is
-  // not split into half of a surrogate pair, which the row would draw as a replacement character. A character takes
-  // one or two UTF-16 units, so this start of a long argument always holds enough of them to find the cut.
-  const characters = [...summary.slice(0, 2 * SUMMARY_LENGTH + 1)];
-  return characters.length > SUMMARY_LENGTH ? `${characters.slice(0, SUMMARY_LENGTH - 1).join('')}…` : summary;
+function retryKey(activity: Activity, hidden: string): string {
+  return `${activity.call.name}\0${argumentSummary(activity.call.arguments, hidden)}`;
 }
 
-const STATUS_WORD = { running: 'toolRunning', stopped: 'toolStopped', done: 'toolDone' } as const;
+function laterMatches(activity: Activity, index: number, tools: Activity[], hidden: string): Activity[] {
+  const key = retryKey(activity, hidden);
+  return tools.slice(index + 1).filter((later) => retryKey(later, hidden) === key);
+}
 
-function ToolRow({ activity, label, live }: { activity: Activity; label?: string; live: boolean }) {
+// A failed call whose later try with the same cleaned arguments went through.
+function retriedOk(activity: Activity, index: number, tools: Activity[], hidden: string): boolean {
+  return statusOf(activity, false) === 'failed'
+    && laterMatches(activity, index, tools, hidden).some((later) => statusOf(later, false) === 'done');
+}
+
+// A failed call whose next try with the same cleaned arguments is still running.
+function retryingNow(activity: Activity, index: number, tools: Activity[], hidden: string): boolean {
+  return statusOf(activity, true) === 'failed'
+    && laterMatches(activity, index, tools, hidden).some((later) => later.result === null);
+}
+
+const STATUS_WORD = {
+  running: 'toolRunning', stopped: 'toolStopped', done: 'toolDone', retrying: 'toolRetrying',
+} as const;
+
+function ToolRow({ activity, label, live, retrying }: {
+  activity: Activity; label?: string; live: boolean; retrying: boolean;
+}) {
   const { moduleMessages } = useModuleCopy();
-  const status = statusOf(activity, live);
-  const summary = argumentSummary(activity.call.arguments);
+  const status: ToolStatus = retrying ? 'retrying' : statusOf(activity, live);
+  const summary = argumentSummary(activity.call.arguments, moduleMessages.toolHiddenValue);
   const approved = activity.approval?.status === 'approved';
   const unknown = approved && status === 'stopped';
   return (
@@ -68,8 +84,9 @@ function ToolRow({ activity, label, live }: { activity: Activity; label?: string
           {unknown ? moduleMessages.toolStopped : moduleMessages.approvalApproved}
         </span>
       ) : null}
+      {status === 'retrying' ? <span className="aic-tool-retrying">{moduleMessages.toolRetrying}</span> : null}
       {status === 'failed' ? <span className="aic-tool-failed">{moduleMessages.toolFailed}</span> : null}
-      {status === 'failed' || unknown ? null : (
+      {status === 'failed' || status === 'retrying' || unknown ? null : (
         <span className="aic-visually-hidden">{moduleMessages[STATUS_WORD[status]]}</span>
       )}
     </li>
@@ -128,19 +145,29 @@ function ApprovalItem({ activity, labels, live, approvalDetails }: Omit<ToolActi
 }
 
 export function ToolActivityList({ tools, labels, live = true, approvalDetails }: ToolActivityListProps) {
-  const shown = tools.filter((activity) => activity.visible !== false || showsCard(activity));
+  const { moduleMessages } = useModuleCopy();
+  const hidden = moduleMessages.toolHiddenValue;
+  const shown = tools.filter((activity, index) => {
+    if (activity.visible === false && !showsCard(activity)) {
+      return false;
+    }
+    return !retriedOk(activity, index, tools, hidden);
+  });
   if (shown.length === 0) {
     return null;
   }
   const folded = live ? [] : shown.filter(foldable);
   const folds = folded.length > 1;
-  const row = (activity: Activity, index: number) => (showsCard(activity) ? (
-    <ApprovalItem key={`${index}:${activity.call.id}`} activity={activity} labels={labels} live={live}
-      approvalDetails={approvalDetails} />
-  ) : (
-    <ToolRow key={`${index}:${activity.call.id}`} activity={activity} label={labels?.[activity.call.name]}
-      live={live} />
-  ));
+  const row = (activity: Activity, index: number) => {
+    const at = tools.indexOf(activity);
+    return showsCard(activity) ? (
+      <ApprovalItem key={`${index}:${activity.call.id}`} activity={activity} labels={labels} live={live}
+        approvalDetails={approvalDetails} />
+    ) : (
+      <ToolRow key={`${index}:${activity.call.id}`} activity={activity} label={labels?.[activity.call.name]}
+        live={live} retrying={live && retryingNow(activity, at, tools, hidden)} />
+    );
+  };
   return (
     <ul className="aic-tools" tabIndex={-1}>
       {folds ? <FoldedCalls count={folded.length}>{folded.map(row)}</FoldedCalls> : null}

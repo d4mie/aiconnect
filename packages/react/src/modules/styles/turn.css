@@ -119,6 +119,16 @@
   background: var(--aic-danger);
 }
 
+/* A failed call whose next try is still running: the same pulse as a running tool, without the failed colour. */
+.aic-tool[data-status='retrying'] .aic-tool-light::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--aic-cyan);
+  animation: aic-pulse 1.1s ease-in-out infinite;
+}
+
 /* A tool's name is a literal string, read left to right in every language. */
 .aic-tool-name {
   direction: ltr;
@@ -191,6 +201,12 @@
 .aic-tool-failed {
   flex: none;
   color: var(--aic-danger);
+  font-weight: 700;
+}
+
+.aic-tool-retrying {
+  flex: none;
+  color: var(--aic-muted);
   font-weight: 700;
 }
 
